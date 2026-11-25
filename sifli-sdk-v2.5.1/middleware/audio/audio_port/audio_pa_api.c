@@ -115,6 +115,31 @@ void audio_hardware_pa_stop(void)
 
 }
 
+#elif defined(PA_USING_NS4150B)
+
+#include "ns4150b.h"
+
+void audio_hardware_pa_init(void)
+{
+}
+
+void audio_hardware_pa_start(uint32_t samplerate, uint32_t reserved)
+{
+    (void)samplerate;
+    (void)reserved;
+    sifli_ns4150b_start();
+    rt_thread_mdelay(WAIT_PA_STABLE_TIME_MS);
+}
+
+void audio_hardware_pa_stop(void)
+{
+    sifli_ns4150b_stop();
+    if (PA_CLOSE_DELAY_MS > 0)
+    {
+        rt_thread_mdelay(PA_CLOSE_DELAY_MS);
+    }
+}
+
 #else
 
 RT_WEAK void audio_hardware_pa_init()
