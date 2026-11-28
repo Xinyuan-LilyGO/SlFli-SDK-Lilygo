@@ -16,14 +16,6 @@ extern "C"
  * I2C API */
 #define AW86224_I2C_ADDR (0x58)
 
-#ifndef AW86224_ENABLE_PIN
-#define AW86224_ENABLE_PIN 2U
-#endif
-
-#ifndef AW86224_RESET_PIN
-#define AW86224_RESET_PIN 3
-#endif
-
 /* AW86224 Register Map */
 #define AW86224_REG_SRST 0x00
 #define AW86224_REG_SYST 0x01
@@ -123,7 +115,11 @@ extern "C"
      * @param i2c_bus_name I2C bus name (e.g., "i2c1")
      * @return RT_EOK on success, negative error code on failure
      */
-    rt_err_t aw86224_init();
+    rt_err_t aw86224_init(void);
+#ifdef T_DISPLAY_SF32_AUTO
+    /* XL9555 reset and shared board power indices (-1 or 0..15). */
+    rt_err_t aw86224_init_with_pins(int reset_pin, int power_pin);
+#endif
 
     /**
      * @brief Deinitialize AW86224 device

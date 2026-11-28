@@ -1,4 +1,5 @@
 /* Optional RT-Thread Device adapter for XL9555. */
+#include "rtconfig.h"
 #include "xl9555_rt_device.h"
 
 static struct rt_device g_xl9555_device;

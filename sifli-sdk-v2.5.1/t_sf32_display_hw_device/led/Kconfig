@@ -1,0 +1,9 @@
+menu "Leds"
+    if T_DISPLAY_SF32_KEYBOARD || T_DISPLAY_SF32_AUTO
+        source "$SIFLI_SDK/t_sf32_display_hw_device/led/aw21009/Kconfig"
+    endif
+
+    if T_DISPLAY_SF32_JOYPAD || T_DISPLAY_SF32_AUTO
+        source "$SIFLI_SDK/t_sf32_display_hw_device/led/ws2812/Kconfig"
+    endif
+endmenu

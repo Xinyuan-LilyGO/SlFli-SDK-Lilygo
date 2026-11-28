@@ -49,6 +49,11 @@ extern "C"
      * 返回值    : 0 成功，其他失败
      */
     int l76k_init(const char *uart_name, uint32_t baudrate);
+#ifdef T_DISPLAY_SF32_AUTO
+    /* XL9555 enable and reset indices (-1 or 0..15). */
+    int l76k_init_with_pins(const char *uart_name, uint32_t baudrate,
+                            int enable_pin, int reset_pin);
+#endif
     
     uint32_t l76k_get_rx_bytes(void);
 

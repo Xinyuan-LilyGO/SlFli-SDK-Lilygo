@@ -6,6 +6,10 @@ config PKG_USING_SGM41562B
         config SGM41562B_I2C_BUS_NAME
             string "I2C bus name"
             default "i2c1"
+        
+        config SGM41562B_I2C_ADDR
+            hex "SGM41562B 7-bit I2C address"
+            default 0x03
 
         config SGM41562B_IRQ_PIN
             int "SGM41562B IRQ pin number"

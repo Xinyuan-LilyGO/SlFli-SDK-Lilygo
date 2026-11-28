@@ -2,19 +2,41 @@
  * XL9555 GPIO Expander Driver for RT-Thread
  * 假设使用的 I2C 设备名为 "i2c2"，可根据实际情况修改
  */
+#include "rtconfig.h"
 #include "xl9555.h"
+#include "rtdef.h"
 #include "ulog.h"
 #include <stdlib.h>
+#include <stdbool.h>
 #ifdef RT_USING_PM
     #include <drivers/pm.h>
 #endif
 static struct xl9555_device xl9555_dev;
+#ifdef T_DISPLAY_SF32_AUTO
+static rt_bool_t pins_configured;
+static int xl9555_irq_pin = -1;
+#else
+    #define xl9555_irq_pin XL9555_IRQ_PIN
+#endif
+
+#ifdef T_DISPLAY_SF32_AUTO
+static int xl9555_power_pin = -1;
+#endif
+
+static rt_bool_t xl9555_ensure_ready(void)
+{
+    return (xl9555_dev.i2c_bus != RT_NULL || xl9555_init() == RT_EOK)
+               ? RT_TRUE
+               : RT_FALSE;
+}
 
 #ifdef RT_USING_PM
+/* A unique PM identity lets deinit remove only this driver's callbacks. */
+static struct rt_device xl9555_pm_device;
 static rt_err_t xl9555_restore(void);
 #endif
 
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
 static rt_sem_t xl9555_irq_sem;
 static rt_thread_t xl9555_irq_thread;
 static rt_bool_t xl9555_irq_running;
@@ -80,8 +102,7 @@ static rt_err_t xl9555_read_reg8(struct xl9555_device *dev, rt_uint8_t reg,
 }
 
 static rt_err_t xl9555_write_ports(struct xl9555_device *dev,
-                                   rt_uint8_t port0_reg,
-                                   rt_uint16_t data)
+                                   rt_uint8_t port0_reg, rt_uint16_t data)
 {
     rt_err_t result;
 
@@ -92,10 +113,9 @@ static rt_err_t xl9555_write_ports(struct xl9555_device *dev,
                              (rt_uint8_t)(data >> 8));
 }
 
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
 static rt_err_t xl9555_read_ports(struct xl9555_device *dev,
-                                  rt_uint8_t port0_reg,
-                                  rt_uint16_t *data)
+                                  rt_uint8_t port0_reg, rt_uint16_t *data)
 {
     rt_uint8_t port0;
     rt_uint8_t port1;
@@ -111,19 +131,19 @@ static rt_err_t xl9555_read_ports(struct xl9555_device *dev,
 }
 #endif
 
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
 
 static void xl9555_irq_rearm(void)
 {
     if (!xl9555_irq_running || !xl9555_irq_enabled)
         return;
 
-    rt_pin_irq_enable(XL9555_IRQ_PIN, PIN_IRQ_ENABLE);
+    rt_pin_irq_enable(xl9555_irq_pin, PIN_IRQ_ENABLE);
 
     /* INT is active low. Rescan if it was asserted while the IRQ was off. */
-    if (rt_pin_read(XL9555_IRQ_PIN) == PIN_LOW)
+    if (rt_pin_read(xl9555_irq_pin) == PIN_LOW)
     {
-        rt_pin_irq_enable(XL9555_IRQ_PIN, PIN_IRQ_DISABLE);
+        rt_pin_irq_enable(xl9555_irq_pin, PIN_IRQ_DISABLE);
         rt_sem_release(xl9555_irq_sem);
     }
 }
@@ -135,7 +155,7 @@ static void xl9555_irq_isr(void *args)
     if (!xl9555_irq_running || !xl9555_irq_enabled)
         return;
 
-    rt_pin_irq_enable(XL9555_IRQ_PIN, PIN_IRQ_DISABLE);
+    rt_pin_irq_enable(xl9555_irq_pin, PIN_IRQ_DISABLE);
     rt_sem_release(xl9555_irq_sem);
 }
 
@@ -155,11 +175,11 @@ static void xl9555_irq_thread_entry(void *parameter)
         if (!xl9555_irq_enabled)
             continue;
 
-        if (xl9555_read_ports(&xl9555_dev, XL9555_INPUT_PORT_0,
-                              &input_state) == RT_EOK)
+        if (xl9555_read_ports(&xl9555_dev, XL9555_INPUT_PORT_0, &input_state) ==
+            RT_EOK)
         {
-            changed_mask = (input_state ^ xl9555_input_cache) &
-                           xl9555_dev.config_cache;
+            changed_mask =
+                (input_state ^ xl9555_input_cache) & xl9555_dev.config_cache;
             xl9555_input_cache = input_state;
 
             if (changed_mask != 0 && xl9555_irq_callback != RT_NULL)
@@ -184,8 +204,8 @@ static void xl9555_irq_deinit(void)
 
     if (xl9555_irq_attached)
     {
-        rt_pin_irq_enable(XL9555_IRQ_PIN, PIN_IRQ_DISABLE);
-        rt_pin_detach_irq(XL9555_IRQ_PIN);
+        rt_pin_irq_enable(xl9555_irq_pin, PIN_IRQ_DISABLE);
+        rt_pin_detach_irq(xl9555_irq_pin);
         xl9555_irq_attached = RT_FALSE;
     }
 
@@ -233,8 +253,8 @@ static rt_err_t xl9555_irq_init(void)
         return result;
     }
 
-    rt_pin_mode(XL9555_IRQ_PIN, PIN_MODE_INPUT_PULLUP);
-    result = rt_pin_attach_irq(XL9555_IRQ_PIN, PIN_IRQ_MODE_FALLING,
+    rt_pin_mode(xl9555_irq_pin, PIN_MODE_INPUT_PULLUP);
+    result = rt_pin_attach_irq(xl9555_irq_pin, PIN_IRQ_MODE_FALLING,
                                xl9555_irq_isr, RT_NULL);
     if (result != RT_EOK)
     {
@@ -299,8 +319,29 @@ static const struct rt_device_pm_ops xl9555_pm_op = {
 #endif
 
 /* -------------------- 用户 API 接口 -------------------- */
-rt_err_t xl9555_init()
+
+#ifdef T_DISPLAY_SF32_AUTO
+rt_err_t xl9555_init_with_pins(int irq_pin, int power_pin)
 {
+    if (irq_pin < -1 || irq_pin > 255 || power_pin < -1 || power_pin > 15)
+        return -RT_EINVAL;
+    if (xl9555_dev.i2c_bus != RT_NULL)
+        return (xl9555_irq_pin != irq_pin || xl9555_power_pin != power_pin)
+                   ? -RT_EBUSY
+                   : RT_EOK;
+    xl9555_irq_pin = irq_pin;
+    xl9555_power_pin = power_pin;
+    pins_configured = RT_TRUE;
+    return xl9555_init();
+}
+#endif
+
+rt_err_t xl9555_init(void)
+{
+#ifdef T_DISPLAY_SF32_AUTO
+    if (!pins_configured)
+        return -RT_EINVAL;
+#endif
     rt_err_t result;
 
     if (xl9555_dev.i2c_bus != RT_NULL)
@@ -318,6 +359,7 @@ rt_err_t xl9555_init()
         RT_EOK)
     {
         LOG_E("open %s device failed", XL9555_I2C_BUS_NAME);
+        xl9555_dev.i2c_bus = RT_NULL;
         return -RT_ERROR;
     }
 
@@ -346,26 +388,39 @@ rt_err_t xl9555_init()
         xl9555_dev.i2c_bus = RT_NULL;
         return result;
     }
-#ifdef RT_USING_PM
-    rt_pm_device_register(NULL, &xl9555_pm_op);
+
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
+    if (xl9555_irq_pin >= 0)
+    {
+        result = xl9555_irq_init();
+        if (result != RT_EOK)
+        {
+            LOG_E("initialize IRQ pin %d failed: %d", xl9555_irq_pin, result);
+            rt_device_close((rt_device_t)xl9555_dev.i2c_bus);
+            xl9555_dev.i2c_bus = RT_NULL;
+            return result;
+        }
+    }
 #endif
 
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
-    result = xl9555_irq_init();
-    if (result != RT_EOK)
-    {
-        LOG_E("initialize IRQ pin %d failed: %d", XL9555_IRQ_PIN, result);
-        rt_device_close((rt_device_t)xl9555_dev.i2c_bus);
-        xl9555_dev.i2c_bus = RT_NULL;
-        return result;
-    }
+#ifdef RT_USING_PM
+    rt_pm_device_register(&xl9555_pm_device, &xl9555_pm_op);
+#endif
+
+#if defined(T_DISPLAY_SF32_KEYBOARD) || defined(T_DISPLAY_SF32_JOYPAD) ||      \
+    defined(T_DISPLAY_SF32_AUTO)
+    xl9555_input_device_en(true);
 #endif
     return RT_EOK;
 }
 
 rt_err_t xl9555_deinit(void)
 {
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
+#ifdef RT_USING_PM
+    rt_pm_device_unregister(&xl9555_pm_device);
+#endif
+
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
     xl9555_irq_deinit();
 #endif
 
@@ -400,6 +455,8 @@ void xl9555_pin_mode(rt_uint8_t pin, rt_uint8_t mode)
 
     if (pin >= 16U)
         return;
+    if (!xl9555_ensure_ready())
+        return;
     mask = (rt_uint16_t)(1U << pin);
 
     if (mode == 0) /* 输出 */
@@ -424,6 +481,8 @@ void xl9555_digital_write(rt_uint8_t pin, rt_uint8_t val)
     rt_uint8_t value;
 
     if (pin >= 16U)
+        return;
+    if (!xl9555_ensure_ready())
         return;
     mask = (rt_uint16_t)(1U << pin);
 
@@ -451,6 +510,8 @@ rt_uint8_t xl9555_digital_read(rt_uint8_t pin)
 
     if (pin >= 16U)
         return 0U;
+    if (!xl9555_ensure_ready())
+        return 0U;
     reg = (rt_uint8_t)(XL9555_INPUT_PORT_0 + (pin / 8U));
     mask = (rt_uint8_t)(1U << (pin % 8U));
 
@@ -463,7 +524,11 @@ rt_uint8_t xl9555_digital_read(rt_uint8_t pin)
 
 rt_err_t xl9555_irq_attach(xl9555_irq_callback_t callback, void *user_data)
 {
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
+    if (!xl9555_ensure_ready())
+        return -RT_ERROR;
+    if (xl9555_irq_pin < 0)
+        return -RT_ENOSYS;
     xl9555_irq_user_data = user_data;
     xl9555_irq_callback = callback;
     return RT_EOK;
@@ -474,20 +539,24 @@ rt_err_t xl9555_irq_attach(xl9555_irq_callback_t callback, void *user_data)
 
 rt_err_t xl9555_irq_enable(rt_bool_t enabled)
 {
-#if defined(XL9555_IRQ_PIN) && (XL9555_IRQ_PIN >= 0)
+#if defined(T_DISPLAY_SF32_AUTO) || (XL9555_IRQ_PIN >= 0)
     rt_err_t result;
 
+    if (!xl9555_ensure_ready())
+        return -RT_ERROR;
+
+    if (xl9555_irq_pin < 0)
+        return -RT_ENOSYS;
     if (!xl9555_irq_attached || !xl9555_irq_running)
         return -RT_ERROR;
 
-    if ((enabled && xl9555_irq_enabled) ||
-        (!enabled && !xl9555_irq_enabled))
+    if ((enabled && xl9555_irq_enabled) || (!enabled && !xl9555_irq_enabled))
         return RT_EOK;
 
     if (!enabled)
     {
         xl9555_irq_enabled = RT_FALSE;
-        return rt_pin_irq_enable(XL9555_IRQ_PIN, PIN_IRQ_DISABLE);
+        return rt_pin_irq_enable(xl9555_irq_pin, PIN_IRQ_DISABLE);
     }
 
     result = xl9555_read_ports(&xl9555_dev, XL9555_INPUT_PORT_0,
@@ -505,6 +574,9 @@ rt_err_t xl9555_irq_enable(rt_bool_t enabled)
 
 rt_uint8_t xl9555_all_digital_wirte(rt_bool_t val)
 {
+    if (!xl9555_ensure_ready())
+        return (rt_uint8_t)-RT_ERROR;
+
     if (val)
     {
         xl9555_dev.config_cache = 0xFFFF;
@@ -520,6 +592,34 @@ rt_uint8_t xl9555_all_digital_wirte(rt_bool_t val)
                              xl9555_dev.output_cache);
     (void)xl9555_write_ports(&xl9555_dev, XL9555_CONFIG_0,
                              xl9555_dev.config_cache);
+    return RT_EOK;
+}
+
+rt_uint8_t xl9555_input_device_en(rt_bool_t enabled)
+{
+#if defined(T_DISPLAY_SF32_KEYBOARD)
+    xl9555_digital_write(XL9555_KEYBOARD_POWER_EN_PIN, enabled);
+    xl9555_pin_mode(XL9555_KEYBOARD_POWER_EN_PIN, XL9555_PIN_OUTPUT);
+#elif defined(T_DISPLAY_SF32_JOYPAD)
+    xl9555_digital_write(XL9555_JOYPAD_POWER_EN_PIN, enabled);
+    xl9555_pin_mode(XL9555_JOYPAD_POWER_EN_PIN, XL9555_PIN_OUTPUT);
+#elif defined(T_DISPLAY_SF32_AUTO)
+    if (xl9555_power_pin >= 0)
+    {
+        xl9555_digital_write((rt_uint8_t)xl9555_power_pin, enabled);
+        xl9555_pin_mode((rt_uint8_t)xl9555_power_pin, XL9555_PIN_OUTPUT);
+    }
+#endif
+    return RT_EOK;
+}
+
+rt_uint8_t xl9555_io_rst(rt_uint8_t pin)
+{
+    xl9555_pin_mode(pin, XL9555_PIN_OUTPUT);
+    xl9555_digital_write(pin, 0);
+    rt_thread_mdelay(50);
+    xl9555_digital_write(pin, 1);
+    rt_thread_mdelay(100);
     return RT_EOK;
 }
 
@@ -560,8 +660,8 @@ static int xl9555_test(int argc, char **argv)
     rt_thread_mdelay(1U);
     state = xl9555_digital_read((rt_uint8_t)pin);
 
-    rt_kprintf("XL9555 P%d_%d (index %d): set=%d read=%u\n",
-               pin / 8, pin % 8, pin, level, (unsigned int)state);
+    rt_kprintf("XL9555 P%d_%d (index %d): set=%d read=%u\n", pin / 8, pin % 8,
+               pin, level, (unsigned int)state);
     return (state == (rt_uint8_t)level) ? RT_EOK : -RT_ERROR;
 }
 MSH_CMD_EXPORT(xl9555_test, xl9555 gpio expander test);

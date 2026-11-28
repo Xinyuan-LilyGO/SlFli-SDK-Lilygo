@@ -1,5 +1,6 @@
 /* Optional RT-Thread Sensor adapter for the L76K GPS driver. */
 #include "l76k_rt_sensor.h"
+#include "rtconfig.h"
 
 #include "xl9555.h"
 #include <sensor.h>
@@ -8,12 +9,16 @@
 #define DBG_LVL DBG_INFO
 #include <rtdbg.h>
 
-#ifndef L76K_RT_UART_NAME
-#define L76K_RT_UART_NAME "uart2"
+#ifndef CONFIG_L76K_RT_UART_NAME
+#define CONFIG_L76K_RT_UART_NAME "uart2"
 #endif
 
-#ifndef L76K_RT_BAUDRATE
-#define L76K_RT_BAUDRATE 115200
+#ifndef CONFIG_L76K_RT_SENSOR_NAME
+#define CONFIG_L76K_RT_SENSOR_NAME "l76k"
+#endif
+
+#ifndef CONFIG_L76K_RUNTIME_BAUDRATE
+#define CONFIG_L76K_RUNTIME_BAUDRATE 115200
 #endif
 
 static struct rt_sensor_device g_gps_sensor;
@@ -30,7 +35,8 @@ static rt_err_t l76k_sensor_ensure_ready(void)
     {
         result = xl9555_init();
         if (result == RT_EOK)
-            result = l76k_init(L76K_RT_UART_NAME, L76K_RT_BAUDRATE);
+            result = l76k_init(CONFIG_L76K_RT_UART_NAME,
+                               CONFIG_L76K_RUNTIME_BAUDRATE);
         if (result == RT_EOK)
         {
             g_initialized = RT_TRUE;
@@ -129,7 +135,7 @@ static const struct rt_sensor_ops g_l76k_sensor_ops =
 
 int rt_hw_l76k_sensor_register(void)
 {
-    if (rt_device_find("gps_" L76K_RT_SENSOR_NAME) != RT_NULL)
+    if (rt_device_find("gps_" CONFIG_L76K_RT_SENSOR_NAME) != RT_NULL)
         return RT_EOK;
 
     rt_mutex_init(&g_init_lock, "gps_init", RT_IPC_FLAG_FIFO);
@@ -142,14 +148,14 @@ int rt_hw_l76k_sensor_register(void)
     g_gps_sensor.info.range_min = -180;
     g_gps_sensor.info.range_max = 180;
     g_gps_sensor.info.period_min = 1000;
-    g_gps_sensor.config.intf.dev_name = L76K_RT_UART_NAME;
+    g_gps_sensor.config.intf.dev_name = CONFIG_L76K_RT_UART_NAME;
     g_gps_sensor.config.intf.type = RT_SENSOR_INTF_UART;
     g_gps_sensor.config.irq_pin.pin = RT_PIN_NONE;
     g_gps_sensor.config.mode = RT_SENSOR_MODE_POLLING;
     g_gps_sensor.config.power = RT_SENSOR_POWER_NONE;
     g_gps_sensor.ops = &g_l76k_sensor_ops;
 
-    return rt_hw_sensor_register(&g_gps_sensor, L76K_RT_SENSOR_NAME,
+    return rt_hw_sensor_register(&g_gps_sensor, CONFIG_L76K_RT_SENSOR_NAME,
                                  RT_DEVICE_FLAG_RDONLY, RT_NULL);
 }
 INIT_COMPONENT_EXPORT(rt_hw_l76k_sensor_register);

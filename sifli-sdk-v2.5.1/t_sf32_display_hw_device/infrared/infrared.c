@@ -8,12 +8,13 @@
 #define DBG_LVL DBG_LOG
 #include <rtdbg.h>
 
-#define IR_CARRIER_PERIOD_NS   (26316)   // 38kHz -> 26.316us = 26316ns
-#define IR_CARRIER_PULSE_NS    (13158)   // 50% 占空比
+#define IR_CARRIER_PERIOD_NS (26316) // 38kHz -> 26.316us = 26316ns
+#define IR_CARRIER_PULSE_NS (13158)  // 50% 占空比
 
 static struct rt_device_pwm *pwm_device = RT_NULL;
 static rt_bool_t infrared_initialized;
 
+#ifdef PKG_USING_INFRARED
 rt_err_t infrared_init(void)
 {
     rt_err_t result;
@@ -36,8 +37,8 @@ rt_err_t infrared_init(void)
         return -RT_ENOSYS;
     }
 
-    result = rt_pwm_set(pwm_device, INFRARED_PWM_CHANNEL,
-                        IR_CARRIER_PERIOD_NS, IR_CARRIER_PULSE_NS);
+    result = rt_pwm_set(pwm_device, INFRARED_PWM_CHANNEL, IR_CARRIER_PERIOD_NS,
+                        IR_CARRIER_PULSE_NS);
     if (result != RT_EOK)
     {
         LOG_E("Configure %s channel %d failed: %d", INFRARED_PWM_NAME,
@@ -90,7 +91,7 @@ rt_err_t infrared_pwm_disable(void)
     return rt_pwm_disable(pwm_device, INFRARED_PWM_CHANNEL);
 }
 
-#ifdef FINSH_USING_MSH
+    #ifdef FINSH_USING_MSH
 static int infrared_carrier_test(int argc, char **argv)
 {
     rt_uint32_t duration_ms = 1000;
@@ -128,4 +129,5 @@ static int infrared_carrier_test(int argc, char **argv)
 }
 MSH_CMD_EXPORT_ALIAS(infrared_carrier_test, ir_carrier_test,
                      output 38kHz carrier on PA36);
+    #endif
 #endif

@@ -1,20 +1,72 @@
 config PKG_USING_XL9555
-    bool "Enable IO Expand XL9555"
-    default n
+    bool "Enable XL9555 GPIO expander"
     select PKG_USING_I2C
     help
-        Enable support for XL9555 IO Expand.
+        Enable the common XL9555 GPIO expander driver used by the display
+        expansion boards. Feature drivers select this symbol automatically.
 
-    if  PKG_USING_XL9555
-    
+if PKG_USING_XL9555
+
+        config XL9555_I2C_ADDR
+            hex "I2C address"
+            default 0x22
+
         config XL9555_I2C_BUS_NAME
             string "I2C bus name"
             default "i2c1"
 
         config XL9555_IRQ_PIN
             int "XL9555 IRQ pin number"
-            default 10 if FACTORY_HW_USING_JOYPAD
+            default 10 if T_DISPLAY_SF32_JOYPAD
             default -1
+
+        config XL9555_JOYPAD_POWER_EN_PIN
+            int "joypad power device enable (not include the L76K modual)"
+            range -1 15
+            default 12 if T_DISPLAY_SF32_JOYPAD
+            default -1 
+
+        config XL9555_GPS_EN_PIN
+            int "GPS enable XL9555 pin"
+            range -1 15
+            default 0 if T_DISPLAY_SF32_KEYBOARD
+            default -1
+
+        config XL9555_AW21009_LED_EN_PIN
+            int "Key LED enable XL9555 pin"
+            range -1 15
+            default 1 if T_DISPLAY_SF32_KEYBOARD
+            default -1
+
+        config XL9555_KEYBOARD_POWER_EN_PIN
+            int "keyboard power device enable (not include the L76K modual)"
+            range -1 15
+            default 2 if T_DISPLAY_SF32_KEYBOARD
+            default -1 
+
+        config XL9555_AW86224_RST_PIN
+            int "AW86224 reset XL9555 pin"
+            range -1 15
+            default 3 if T_DISPLAY_SF32_KEYBOARD
+            default -1 
+
+        config XL9555_GPS_RST_PIN
+            int "GPS reset XL9555 pin"
+            range -1 15
+            default 4 if T_DISPLAY_SF32_KEYBOARD
+            default -1 
+
+        config XL9555_WIFI_RST_PIN
+            int "Wi-Fi reset XL9555 pin"
+            range -1 15
+            default 5 if T_DISPLAY_SF32_KEYBOARD
+            default -1 
+
+        config XL9555_GPS_ESP32C6_SEL_PIN
+            int "GPS/ESP32-C6 select XL9555 pin"
+            range -1 15
+            default 6 if T_DISPLAY_SF32_KEYBOARD
+            default -1 
 
         config XL9555_USING_RT_DEVICE
             bool "Register XL9555 as an RT-Thread device"
@@ -25,4 +77,4 @@ config PKG_USING_XL9555
                 string "RT-Thread device name"
                 default "xl9555"
         endif
-    endif
+endif

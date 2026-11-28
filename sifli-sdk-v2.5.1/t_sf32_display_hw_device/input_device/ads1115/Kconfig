@@ -1,0 +1,63 @@
+config PKG_USING_ADS1115
+    bool "Enable ADS1115 ADC driver"
+    default n
+    depends on T_DISPLAY_SF32_JOYPAD || T_DISPLAY_SF32_AUTO
+    select PKG_USING_I2C
+    select BSP_USING_GPIO
+    help
+        Enable support for the ADS1115 16-bit ADC.
+
+if PKG_USING_ADS1115
+
+    config ADS1115_I2C_BUS_NAME
+        string "I2C bus name"
+        default "i2c1"
+
+    config ADS1115_I2C_ADDR
+        hex "ADS1115 7-bit I2C address"
+        range 0x48 0x4b
+        default 0x48
+
+    config ADS1115_USING_RT_DEVICE
+        bool "Register ADS1115 as an RT-Thread ADC device"
+        default n
+        select RT_USING_ADC
+        help
+            Enable the RT-Thread ADC adapter and automatic device registration.
+            Disable this option to use only the ads1115_* core driver APIs.
+
+    config ADS1115_ADC_DEVICE_NAME
+        depends on ADS1115_USING_RT_DEVICE
+        string "RT-Thread ADC device name"
+        default "ads1115"
+        help
+            Device name used by rt_device_find() and the FinSH adc command.
+
+    config ADS1115_INT_PIN
+        int "ADS1115 interrupt pin"
+        range -1 255
+        default -1 if T_DISPLAY_SF32_AUTO
+        default 11
+        help
+            ADS1115 ALERT/RDY GPIO pin. Set to -1 (the default) to use
+            I2C polling instead of the conversion-ready interrupt.
+
+    config ADS1115_ADC_DEFAULT_PGA
+        depends on ADS1115_USING_RT_DEVICE
+        int "Default PGA index for RT-Thread ADC reads"
+        range 0 5
+        default 1
+        help
+            0=6.144V, 1=4.096V, 2=2.048V, 3=1.024V,
+            4=0.512V, 5=0.256V. The default supports 3.3V inputs.
+
+    config ADS1115_ADC_DEFAULT_RATE
+        depends on ADS1115_USING_RT_DEVICE
+        int "Default data-rate index for RT-Thread ADC reads"
+        range 0 7
+        default 4
+        help
+            0=8, 1=16, 2=32, 3=64, 4=128, 5=250,
+            6=475, 7=860 samples per second.
+
+endif

@@ -6,15 +6,15 @@
 
 ## 配置与设备名
 
-| 驱动 | Kconfig | 注册设备 |
-| --- | --- | --- |
-| BME280 | `BME280_USING_RT_SENSOR` | `temp_bme280`, `humi_bme280`, `baro_bme280` |
-| BHI260AP | `BHI260AP_USING_RT_SENSOR` | `acce_bhi260`, `gyro_bhi260`, `step_bhi260` |
-| L76K | `L76K_USING_RT_SENSOR` | `gps_l76k` |
-| SGM41562B | `SGM41562B_USING_RT_DEVICE` | `sgm41562b` |
-| AW86224 | `AW86224_USING_RT_DEVICE` | `aw86224` |
-| TCA8418 | `TCA8418_USING_RT_DEVICE` | `tca8418` |
-| XL9555 | `XL9555_USING_RT_DEVICE` | `xl9555` |
+| 驱动      | Kconfig                     | 注册设备                                    |
+| --------- | --------------------------- | ------------------------------------------- |
+| BME280    | `BME280_USING_RT_SENSOR`    | `temp_bme280`, `humi_bme280`, `baro_bme280` |
+| BHI260AP  | `BHI260AP_USING_RT_SENSOR`  | `acce_bhi260`, `gyro_bhi260`, `step_bhi260` |
+| L76K      | `L76K_USING_RT_SENSOR`      | `gps_l76k`                                  |
+| SGM41562B | `SGM41562B_USING_RT_DEVICE` | `sgm41562b`                                 |
+| AW86224   | `AW86224_USING_RT_DEVICE`   | `aw86224`                                   |
+| TCA8418   | `TCA8418_USING_RT_DEVICE`   | `tca8418`                                   |
+| XL9555    | `XL9555_USING_RT_DEVICE`    | `xl9555`                                    |
 
 设备名可以在各驱动的 Kconfig 中修改。Sensor Adapter 会自动选择
 `RT_USING_SENSOR`。

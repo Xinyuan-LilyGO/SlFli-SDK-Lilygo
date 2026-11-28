@@ -8,10 +8,6 @@
 extern "C" {
 #endif
 
-#ifndef AW86224_RT_DEVICE_NAME
-#define AW86224_RT_DEVICE_NAME "aw86224"
-#endif
-
 struct aw86224_rt_status
 {
     rt_uint8_t state;
@@ -52,7 +48,7 @@ enum aw86224_rt_command
     AW86224_RT_CTRL_GET_RESISTANCE,
 };
 
-/* Registers the lazy-initialized character device AW86224_RT_DEVICE_NAME. */
+/* Registers the lazy-initialized character device CONFIG_AW86224_RT_DEVICE_NAME. */
 int rt_hw_aw86224_device_register(void);
 
 #ifdef __cplusplus

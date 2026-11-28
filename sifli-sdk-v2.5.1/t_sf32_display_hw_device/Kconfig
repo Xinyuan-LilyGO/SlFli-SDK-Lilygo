@@ -1,17 +1,40 @@
 menu "T SF32 Display hardware packages"
-        
-source "$SIFLI_SDK/t_sf32_display_hw_device/RadioLib/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/charge/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/input_keyboard/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/io_expand/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/pa/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/sensor/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/motor/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/infrared/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/uart_mux/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/audio_manager_lib/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/ads1115/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/rgb/Kconfig"
+
+choice T_Display_SF32_EX_HW
+    prompt "T_DISPLAY_SF32 Expander Hardware"
+    depends on BSP_USING_BOARD_T_DISPLAY_SF32
+    optional
+    help
+        Select the T_DISPLAY_SF32 Expander PCB hardware.
+
+config T_DISPLAY_SF32_KEYBOARD
+    bool "T-SF32 DISPLAY keyboard"
+
+config T_DISPLAY_SF32_JOYPAD
+    bool "T-SF32 DISPLAY joypad"
+
+config T_DISPLAY_SF32_AUTO
+    bool "T-SF32 DISPLAY auto detect keyboard/joypad on init"
+
+endchoice
+
+    source "$SIFLI_SDK/t_sf32_display_hw_device/charge/Kconfig"
+    source "$SIFLI_SDK/t_sf32_display_hw_device/RadioLib/Kconfig"
+    source "$SIFLI_SDK/t_sf32_display_hw_device/pa/Kconfig"
+    source "$SIFLI_SDK/t_sf32_display_hw_device/sensor/Kconfig"
+    source "$SIFLI_SDK/t_sf32_display_hw_device/audio_manager_lib/Kconfig"
+
+    if T_DISPLAY_SF32_KEYBOARD || T_DISPLAY_SF32_JOYPAD || T_DISPLAY_SF32_AUTO
+        source "$SIFLI_SDK/t_sf32_display_hw_device/uart_mux/Kconfig"
+        source "$SIFLI_SDK/t_sf32_display_hw_device/motor/Kconfig"
+        source "$SIFLI_SDK/t_sf32_display_hw_device/io_expand/Kconfig"
+        source "$SIFLI_SDK/t_sf32_display_hw_device/input_device/Kconfig"
+        source "$SIFLI_SDK/t_sf32_display_hw_device/led/Kconfig"
+
+        if T_DISPLAY_SF32_KEYBOARD || T_DISPLAY_SF32_AUTO
+            source "$SIFLI_SDK/t_sf32_display_hw_device/infrared/Kconfig"
+        endif
+    endif
 
 endmenu
 

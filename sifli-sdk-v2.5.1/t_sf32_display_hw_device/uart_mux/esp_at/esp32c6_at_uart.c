@@ -1,5 +1,8 @@
 #include "esp32c6_at_uart.h"
+#include "rtconfig.h"
 #include "uart_mux.h"
+#include <rtdevice.h>
+#include <rtthread.h>
 #include "xl9555.h"
 
 /* ================================================================== */
@@ -42,34 +45,66 @@ static uint16_t current_resp_len = 0;
 
 static rt_sem_t at_sem; /* 统一信号量：新行/新命令 */
 static rt_thread_t at_main;
+#ifdef T_DISPLAY_SF32_AUTO
+static rt_bool_t pins_configured;
+static int esp32c6_reset_pin = -1;
+#else
+#define esp32c6_reset_pin XL9555_WIFI_RST_PIN
+#endif
+
+#ifdef T_DISPLAY_SF32_AUTO
+static rt_bool_t reset_on_xl9555;
+#endif
+
 static volatile bool at_running;
 static at_response_callback_t user_callback = NULL;
+static at_raw_rx_callback_t raw_rx_callback = NULL;
 static at_calloc_callback_t at_calloc = rt_calloc;
 static at_free_callback_t at_free = rt_free;
 
 /* ================================================================== */
 /*  硬件操作                                                           */
 /* ================================================================== */
-static void esp32c6_en(void)
+static void esp32c6_pin_mode(int pin)
 {
-    xl9555_pin_mode(XL9555_WIFI_EN_PIN, XL9555_PIN_OUTPUT);
-    xl9555_digital_write(XL9555_WIFI_EN_PIN, 1);
-    rt_thread_mdelay(100);
+    if (pin < 0)
+        return;
+#if defined(T_DISPLAY_SF32_AUTO)
+    if (reset_on_xl9555)
+        xl9555_pin_mode((rt_uint8_t)pin, XL9555_PIN_OUTPUT);
+    else
+        rt_pin_mode((rt_base_t)pin, PIN_MODE_OUTPUT);
+#elif UART_MUX_HAS_SELECT
+    xl9555_pin_mode((rt_uint8_t)pin, XL9555_PIN_OUTPUT);
+#else
+    rt_pin_mode((rt_base_t)pin, PIN_MODE_OUTPUT);
+#endif
 }
 
-static void esp32c6_disable(void)
+static void esp32c6_pin_write(int pin, int value)
 {
-    xl9555_pin_mode(XL9555_WIFI_EN_PIN, XL9555_PIN_OUTPUT);
-    xl9555_digital_write(XL9555_WIFI_EN_PIN, 0);
-    rt_thread_mdelay(200);
+    if (pin < 0)
+        return;
+#if defined(T_DISPLAY_SF32_AUTO)
+    if (reset_on_xl9555)
+        xl9555_digital_write((rt_uint8_t)pin, (rt_uint8_t)value);
+    else
+        rt_pin_write((rt_base_t)pin, value ? PIN_HIGH : PIN_LOW);
+#elif UART_MUX_HAS_SELECT
+    xl9555_digital_write((rt_uint8_t)pin, (rt_uint8_t)value);
+#else
+    rt_pin_write((rt_base_t)pin, value ? PIN_HIGH : PIN_LOW);
+#endif
 }
 
 static void esp32c6_reset(void)
 {
-    xl9555_pin_mode(XL9555_WIFI_RST_PIN, XL9555_PIN_OUTPUT);
-    xl9555_digital_write(XL9555_WIFI_RST_PIN, 0);
+    if (esp32c6_reset_pin < 0)
+        return;
+    esp32c6_pin_mode(esp32c6_reset_pin);
+    esp32c6_pin_write(esp32c6_reset_pin, 0);
     rt_thread_mdelay(500);
-    xl9555_digital_write(XL9555_WIFI_RST_PIN, 1);
+    esp32c6_pin_write(esp32c6_reset_pin, 1);
     rt_thread_mdelay(500);
 }
 
@@ -81,7 +116,7 @@ static int check_response_terminal(const char *line)
 {
     if (strcmp(line, "OK") == 0)
         return AT_RESULT_OK;
-    if (strcmp(line, "ERROR") == 0)
+    if (strcmp(line, "ERROR") == 0 || strcmp(line, "FAIL") == 0)
         return AT_RESULT_ERROR;
     if (strncmp(line, "+CME ERROR:", 11) == 0)
         return AT_RESULT_ERROR;
@@ -93,6 +128,11 @@ static int check_response_terminal(const char *line)
 static void process_response_line(const char *line)
 {
     if (line[0] == '\0')
+        return;
+
+    /* ESP-AT may echo join commands. Never forward their credentials to
+     * response logs or the application transcript. */
+    if (strncmp(line, "AT+CWJAP=", 9U) == 0)
         return;
 
     /* 没有正在执行的命令 -> URC */
@@ -108,7 +148,7 @@ static void process_response_line(const char *line)
     {
         int len = strlen(line);
         if (current_resp != RT_NULL &&
-                current_resp_len + len + 2 < CURRENT_RESP_SIZE)
+            current_resp_len + len + 2 < CURRENT_RESP_SIZE)
         {
             if (current_resp_len > 0)
                 current_resp[current_resp_len++] = '\n';
@@ -128,7 +168,7 @@ static void process_response_line(const char *line)
 
             if (user_callback)
                 user_callback(current_resp_id, current_resp, terminal);
-                
+
 #ifdef RT_USING_PM
             rt_pm_release(PM_SLEEP_MODE_IDLE); // 新增：命令完成，允许深度睡眠
 #endif
@@ -146,6 +186,9 @@ static void process_response_line(const char *line)
 /* ================================================================== */
 static void at_rx_callback(uint8_t data)
 {
+    if (raw_rx_callback != NULL)
+        raw_rx_callback(data);
+
     if (data == '\n')
     {
         if (rx_line_idx > 0 && rx_line_buf[rx_line_idx - 1] == '\r')
@@ -205,8 +248,20 @@ static void at_main_thread(void *parameter)
 #ifdef RT_USING_PM
             rt_pm_request(PM_SLEEP_MODE_IDLE); // 新增：阻止进入高于 IDLE 的睡眠
 #endif
-            AT_LOG("Send ID:%d -> %s", entry->resp_id, entry->data);
-            uart_mux_send((const uint8_t *)entry->data, entry->len);
+            if (strncmp(entry->data, "AT+CWJAP=", 9U) == 0)
+                AT_LOG("Send ID:%d -> AT+CWJAP=<credentials hidden>\n",
+                       entry->resp_id);
+            else
+                AT_LOG("Send ID:%d -> %s", entry->resp_id, entry->data);
+            int sent = uart_mux_send((const uint8_t *)entry->data, entry->len);
+            if (sent != (int)entry->len)
+            {
+                AT_LOG("UART transmit failed: sent=%d, expected=%u\n",
+                       sent, (unsigned int)entry->len);
+                /* Complete the pending command so callers see a transport
+                 * error instead of waiting for a response that cannot arrive. */
+                process_response_line("ERROR");
+            }
         }
     }
     at_main = RT_NULL;
@@ -221,13 +276,17 @@ void at_async_register_callback(at_response_callback_t cb)
     user_callback = cb;
 }
 
+void at_async_register_raw_callback(at_raw_rx_callback_t cb)
+{
+    raw_rx_callback = cb;
+}
+
 rt_err_t at_async_set_allocator(at_calloc_callback_t calloc_callback,
                                 at_free_callback_t free_callback)
 {
     if (calloc_callback == RT_NULL || free_callback == RT_NULL)
         return -RT_EINVAL;
-    if (at_main != RT_NULL || cmd_queue != RT_NULL ||
-            current_resp != RT_NULL)
+    if (at_main != RT_NULL || cmd_queue != RT_NULL || current_resp != RT_NULL)
     {
         return -RT_EBUSY;
     }
@@ -244,16 +303,34 @@ bool at_async_is_busy(void)
     return cmd_busy || (cmd_queue_wr != cmd_queue_rd);
 }
 
+#ifdef T_DISPLAY_SF32_AUTO
+rt_err_t at_async_init_with_pins(const char *uart_name, uint32_t baudrate,
+                                int reset_pin, rt_bool_t on_xl9555)
+{
+    if (reset_pin < -1 || reset_pin > (on_xl9555 ? 15 : 255))
+        return -RT_EINVAL;
+    if (at_main != RT_NULL)
+        return -RT_EBUSY;
+    esp32c6_reset_pin = reset_pin;
+    reset_on_xl9555 = !!on_xl9555;
+    pins_configured = RT_TRUE;
+    return at_async_init(uart_name, baudrate);
+}
+#endif
+
 rt_err_t at_async_init(const char *uart_name, uint32_t baudrate)
 {
+#ifdef T_DISPLAY_SF32_AUTO
+    if (!pins_configured)
+        return -RT_EINVAL;
+#endif
     (void)uart_name;
 
     if (at_main != RT_NULL)
         return -RT_EBUSY;
 
     cmd_queue = at_calloc(CMD_QUEUE_SIZE, sizeof(*cmd_queue));
-    current_resp = at_calloc(CURRENT_RESP_SIZE,
-                             sizeof(*current_resp));
+    current_resp = at_calloc(CURRENT_RESP_SIZE, sizeof(*current_resp));
     if (cmd_queue == RT_NULL || current_resp == RT_NULL)
     {
         at_free(cmd_queue);
@@ -275,9 +352,21 @@ rt_err_t at_async_init(const char *uart_name, uint32_t baudrate)
         return -RT_ENOMEM;
     }
 
-    esp32c6_en();
+#ifdef T_DISPLAY_SF32_AUTO
+    if (reset_on_xl9555 && esp32c6_reset_pin >= 0 && xl9555_init() != RT_EOK)
+    {
+        rt_sem_delete(at_sem);
+        at_sem = RT_NULL;
+        at_free(cmd_queue);
+        at_free(current_resp);
+        cmd_queue = RT_NULL;
+        current_resp = RT_NULL;
+        return -RT_ERROR;
+    }
+#endif
     esp32c6_reset();
 
+    rx_line_idx = 0U;
     uart_mux_register_rx_callback(UART_MUX_DEVICE_ESP32C6, at_rx_callback);
 
     if (uart_mux_switch_to(UART_MUX_DEVICE_ESP32C6, baudrate) != RT_EOK)
@@ -308,8 +397,8 @@ rt_err_t at_async_init(const char *uart_name, uint32_t baudrate)
     current_resp[0] = '\0';
 
     at_running = true;
-    at_main = rt_thread_create("at_main", at_main_thread, RT_NULL,
-                               2048, RT_THREAD_PRIORITY_MIDDLE, 20);
+    at_main = rt_thread_create("at_main", at_main_thread, RT_NULL, 2048,
+                               RT_THREAD_PRIORITY_MIDDLE, 20);
     if (at_main != RT_NULL)
         rt_thread_startup(at_main);
     else
@@ -368,8 +457,8 @@ void at_async_deinit(void)
 
 rt_err_t esp32_at_send(const uint8_t *data, size_t len, int resp_id)
 {
-    if (data == RT_NULL || len == 0 || !at_running ||
-            cmd_queue == RT_NULL || at_sem == RT_NULL)
+    if (data == RT_NULL || len == 0 || !at_running || cmd_queue == RT_NULL ||
+        at_sem == RT_NULL)
         return -RT_ERROR;
 
     /* 入队等待顺序发送 */

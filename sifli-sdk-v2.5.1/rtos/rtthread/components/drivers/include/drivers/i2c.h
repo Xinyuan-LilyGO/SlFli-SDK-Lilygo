@@ -26,6 +26,9 @@ extern "C" {
 /* read/write specified memory address,
    in this mode, no STOP condition is inserted between memory address and data */
 #define RT_I2C_MEM_ACCESS       (1u << 7)
+/* Optional-device probe: an address NACK still fails the transfer but does
+ * not need an error log. Bus drivers may honor this hint. */
+#define RT_I2C_DEV_PROBE        (1u << 8)
 
 struct rt_i2c_msg
 {

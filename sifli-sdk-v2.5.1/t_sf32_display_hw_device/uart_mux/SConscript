@@ -7,7 +7,7 @@
 # CPPPATH = [cwd]
 # inc += [cwd]
 
-# group = DefineGroup('UART_MANGER', src, depend = ['PKG_USING_UART_MANGER'], CPPPATH = inc)
+# group = DefineGroup('UART_MUX', src, depend = ['PKG_USING_UART_MUX'], CPPPATH = inc)
 
 # Return('group')
 
@@ -21,7 +21,10 @@ cwd = GetCurrentDir()
 # 初始化一个空列表，用于存放所有收集到的目标文件
 src = Glob('*.c')
 objs = DefineGroup('UART_MUX', src,
-                   depend=['PKG_USING_UART_MANGER'],
+                   # UART2 is shared by both backends. The mux package is
+                   # keyboard-only, while ESP32-C6 AT also uses this common
+                   # backend on the joypad.
+                   depend=['PKG_USING_UART'],
                    CPPPATH=[cwd])
 
 # 遍历当前目录下的所有文件

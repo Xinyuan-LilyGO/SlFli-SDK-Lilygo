@@ -8,10 +8,6 @@
 extern "C" {
 #endif
 
-#ifndef XL9555_RT_DEVICE_NAME
-#define XL9555_RT_DEVICE_NAME "xl9555"
-#endif
-
 struct xl9555_rt_pin_mode
 {
     rt_uint8_t pin;

@@ -1,4 +1,5 @@
 #include "l76k.h"
+#include "rtconfig.h"
 #include "tinygps.h"
 #include "uart_mux.h"
 #include "xl9555.h"
@@ -26,11 +27,25 @@ static TinyGPSPlus l76k_gps;
 static L76K_Mode l76k_cur_mode = L76K_MODE_NORMAL;
 static uint32_t rx_bytes = 0;
 static bool l76k_initialized = false;
+#ifdef T_DISPLAY_SF32_AUTO
+static rt_bool_t pins_configured;
+static int l76k_enable_pin = -1;
+static int l76k_reset_pin = -1;
+#else
+#define l76k_enable_pin XL9555_GPS_EN_PIN
+#define l76k_reset_pin XL9555_GPS_RST_PIN
+#endif
+
 
 /* 支持的波特率列表 */
 static const uint32_t supported_baudrates[] = {4800,  9600,  19200,
                                                38400, 57600, 115200};
-#define L76K_DEFAULT_BAUDRATES supported_baudrates[1] /* 9600 */
+#ifndef L76K_BOOT_BAUDRATE
+    #define L76K_BOOT_BAUDRATE 9600
+#endif
+#ifndef L76K_RUNTIME_BAUDRATE
+    #define L76K_RUNTIME_BAUDRATE 115200
+#endif
 
 /* 计算 NMEA 校验和 */
 static uint8_t nmea_checksum(const char *nmea)
@@ -42,7 +57,6 @@ static uint8_t nmea_checksum(const char *nmea)
         cs ^= *nmea++;
     return cs;
 }
-
 
 #define GPS_NMEA_LINE_MAX 128
 
@@ -77,20 +91,26 @@ static void gps_nmea_debug_input(uint8_t ch)
 /* 硬件控制 */
 static void l76k_en(void)
 {
-    xl9555_pin_mode(XL9555_GPS_EN_PIN, XL9555_PIN_OUTPUT);
-    xl9555_digital_write(XL9555_GPS_EN_PIN, 0);
-    rt_thread_mdelay(100);
-    xl9555_digital_write(XL9555_GPS_EN_PIN, 1);
-    rt_thread_mdelay(200);
+    if (l76k_enable_pin >= 0)
+    {
+        xl9555_pin_mode(l76k_enable_pin, XL9555_PIN_OUTPUT);
+        xl9555_digital_write(l76k_enable_pin, 0);
+        rt_thread_mdelay(100);
+        xl9555_digital_write(l76k_enable_pin, 1);
+        rt_thread_mdelay(200);
+    }
 }
 
 static void l76k_reset(void)
 {
-    xl9555_pin_mode(XL9555_GPS_RST_PIN, XL9555_PIN_OUTPUT);
-    xl9555_digital_write(XL9555_GPS_RST_PIN, 0);
-    rt_thread_mdelay(100);
-    xl9555_digital_write(XL9555_GPS_RST_PIN, 1);
-    rt_thread_mdelay(500);
+    if (l76k_reset_pin >= 0)
+    {
+        xl9555_pin_mode(l76k_reset_pin, XL9555_PIN_OUTPUT);
+        xl9555_digital_write(l76k_reset_pin, 0);
+        rt_thread_mdelay(100);
+        xl9555_digital_write(l76k_reset_pin, 1);
+        rt_thread_mdelay(500);
+    }
 }
 
 /* 设置 L76K 模块波特率 */
@@ -313,7 +333,7 @@ int l76k_send_cmd(const char *cmd, size_t len)
 {
     if (uart_mux_get_current_device() != UART_MUX_DEVICE_GPS)
     {
-        uart_mux_switch_to(UART_MUX_DEVICE_GPS, L76K_DEFAULT_BAUDRATES);
+        uart_mux_switch_to(UART_MUX_DEVICE_GPS, L76K_BOOT_BAUDRATE);
     }
     int sent = uart_mux_send((const uint8_t *)cmd, len);
     if (sent != (int)len)
@@ -335,7 +355,7 @@ static int l76k_pm_suspend(const struct rt_device *device, uint8_t mode)
 
 static void l76k_pm_resume(const struct rt_device *device, uint8_t mode)
 {
-    l76k_init("uart2", 115200); // 完整重初始化
+    l76k_init("uart2", L76K_RUNTIME_BAUDRATE); // 完整重初始化
 }
 static const struct rt_device_pm_ops l76k_pm_op = {
     .suspend = l76k_pm_suspend,
@@ -344,11 +364,33 @@ static const struct rt_device_pm_ops l76k_pm_op = {
 #endif
 
 /* 初始化 */
+#ifdef T_DISPLAY_SF32_AUTO
+int l76k_init_with_pins(const char *uart_name, uint32_t baudrate,
+                        int enable_pin, int reset_pin)
+{
+    if (enable_pin < -1 || enable_pin > 15 || reset_pin < -1 || reset_pin > 15)
+        return -RT_EINVAL;
+    if (l76k_initialized)
+        return (l76k_enable_pin != enable_pin || l76k_reset_pin != reset_pin)
+                   ? -RT_EBUSY : RT_EOK;
+    l76k_enable_pin = enable_pin;
+    l76k_reset_pin = reset_pin;
+    pins_configured = RT_TRUE;
+    return l76k_init(uart_name, baudrate);
+}
+#endif
+
 int l76k_init(const char *uart_name, uint32_t baudrate)
 {
+#ifdef T_DISPLAY_SF32_AUTO
+    if (!pins_configured)
+        return -RT_EINVAL;
+#endif
     if (l76k_initialized)
         return 0;
 
+    if (xl9555_init() != RT_EOK)
+        return -RT_ERROR;
     /* 硬件使能 */
     l76k_en();
     l76k_reset();
@@ -359,17 +401,16 @@ int l76k_init(const char *uart_name, uint32_t baudrate)
     /* 注册接收回调到 uart_mux */
     uart_mux_register_rx_callback(UART_MUX_DEVICE_GPS, l76k_rx_callback);
 
-    /* 切换到 GPS 通路，默认先用 L76K_DEFAULT_BAUDRATES 与模块通信 */
-    if (uart_mux_switch_to(UART_MUX_DEVICE_GPS, L76K_DEFAULT_BAUDRATES) !=
-        RT_EOK)
+    /* 切换到 GPS 通路，先用启动波特率与模块通信 */
+    if (uart_mux_switch_to(UART_MUX_DEVICE_GPS, L76K_BOOT_BAUDRATE) != RT_EOK)
     {
         L76K_LOG("Failed to switch to GPS\n");
         rt_mutex_detach(&l76k_mutex);
         return -1;
     }
 
-    /* 如果目标波特率不是 L76K_DEFAULT_BAUDRATES，则配置模块 */
-    if (baudrate != L76K_DEFAULT_BAUDRATES)
+    /* 如果目标波特率不是启动波特率，则配置模块并切换 UART */
+    if (baudrate != L76K_BOOT_BAUDRATE)
     {
         if (l76k_set_module_baudrate(baudrate) != 0)
         {

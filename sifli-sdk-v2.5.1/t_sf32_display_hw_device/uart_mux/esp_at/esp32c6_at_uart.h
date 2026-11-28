@@ -37,8 +37,15 @@ extern "C"
     rt_err_t at_async_set_allocator(at_calloc_callback_t calloc_callback,
                                     at_free_callback_t free_callback);
     rt_err_t at_async_init(const char *uart_name, uint32_t baudrate);
+#ifdef T_DISPLAY_SF32_AUTO
+    /* -1 disables reset; otherwise MCU pin or XL9555 index, as selected. */
+    rt_err_t at_async_init_with_pins(const char *uart_name, uint32_t baudrate,
+                                    int reset_pin, rt_bool_t on_xl9555);
+#endif
     void at_async_deinit(void);
     void at_async_register_callback(at_response_callback_t cb);
+    typedef void (*at_raw_rx_callback_t)(uint8_t data);
+    void at_async_register_raw_callback(at_raw_rx_callback_t cb);
 
     /**
      * 发送 AT 命令（非阻塞，入队后等待顺序发送）

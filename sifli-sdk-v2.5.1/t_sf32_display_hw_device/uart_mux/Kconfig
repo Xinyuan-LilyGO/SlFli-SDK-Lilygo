@@ -1,17 +1,32 @@
-menuconfig PKG_USING_UART_MANGER
-    bool "Enable UART mux"
-    default n
-    select PKG_USING_UART
-    help
-        Enable the shared UART multiplexer for GPS and ESP32-C6.
+menu "uart_device_mux"
+    config PKG_USING_UART
+        bool
+        default n
+        help
+            Build the shared UART backend used by GPS and ESP32-C6.
+    config PKG_USING_UART_MUX
+        bool "Enable UART mux"
+        depends on T_DISPLAY_SF32_KEYBOARD || T_DISPLAY_SF32_AUTO
+        default n
+        select PKG_USING_UART
+        select PKG_USING_XL9555
+        help
+            Enable the GPS/ESP32-C6 UART multiplexer used by the keyboard board.
+        
+    config UART_MUX_HAS_SELECT
+        bool
+        default y if T_DISPLAY_SF32_KEYBOARD
+        default n
+        help
+            The keyboard routes UART2 through the XL9555 P06 selector. The
+            joypad connects ESP32-C6 directly to UART2 and has no selector.
+        
+    config UART_BUS_NAME
+        string "Shared UART bus name"
+        default "uart2"
 
-if PKG_USING_UART_MANGER
-
-config UART_BUS_NAME
-    string "Shared UART bus name"
-    default "uart2"
-
-source "$SIFLI_SDK/t_sf32_display_hw_device/uart_mux/gps/Kconfig"
-source "$SIFLI_SDK/t_sf32_display_hw_device/uart_mux/esp_at/Kconfig"
-
-endif
+    source "$SIFLI_SDK/t_sf32_display_hw_device/uart_mux/esp_at/Kconfig"
+    if T_DISPLAY_SF32_KEYBOARD || T_DISPLAY_SF32_AUTO
+        source "$SIFLI_SDK/t_sf32_display_hw_device/uart_mux/gps/Kconfig"
+    endif
+endmenu

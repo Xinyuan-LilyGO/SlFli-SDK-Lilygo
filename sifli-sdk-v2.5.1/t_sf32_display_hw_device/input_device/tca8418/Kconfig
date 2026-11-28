@@ -1,0 +1,56 @@
+menuconfig PKG_USING_TCA8418
+    bool "Enable TCA8418 keyboard"
+    depends on T_DISPLAY_SF32_KEYBOARD || T_DISPLAY_SF32_AUTO
+    default n
+    select PKG_USING_I2C
+    select PKG_USING_XL9555
+
+    if PKG_USING_TCA8418
+
+        config TCA8418_I2C_BUS_NAME
+            string "TCA8418 I2C bus name"
+            default "i2c1"
+
+        config TCA8418_I2C_ADDR
+            hex "TCA8418 7-bit I2C address"
+            range 0x03 0x77
+            default 0x34
+
+        config TCA8418_IRQ_PIN
+            int "TCA8418 interrupt pin"
+            range -1 255
+            default -1 if T_DISPLAY_SF32_AUTO
+            default 11
+
+        config TCA8418_RESET_PIN
+            int "TCA8418 reset XL9555 pin"
+            range -1 15
+            default -1 if T_DISPLAY_SF32_AUTO
+            default 7
+            help
+                XL9555 linear pin connected to TCA8418 reset.
+                P07 is index 7.
+
+        config TCA8418_FALLBACK_POLL_MS
+            int "TCA8418 fallback poll interval in milliseconds"
+            range 1 5000
+            default 100
+
+        config TCA8418_THREAD_STACK_SIZE
+            int "TCA8418 worker thread stack size"
+            range 256 8192
+            default 1024
+
+        config TCA8418_USING_RT_DEVICE
+            bool "Register TCA8418 as an RT-Thread device"
+            default n
+
+    if TCA8418_USING_RT_DEVICE
+
+        config TCA8418_RT_DEVICE_NAME
+            string "RT-Thread device name"
+            default "tca8418"
+
+    endif
+
+endif

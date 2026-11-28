@@ -4,7 +4,6 @@
 #include <rtthread.h>
 #include <rtdevice.h>
 
-#define XL9555_I2C_ADDR 0x22
 #define XL9555_PIN_OUTPUT 0
 #define XL9555_PIN_INPUT 1
 
@@ -17,17 +16,6 @@
 #define XL9555_POLARITY_1       0x05    /* 极性反转寄存器 1 */
 #define XL9555_CONFIG_0         0x06    /* 配置寄存器 0 (0:输出, 1:输入) */
 #define XL9555_CONFIG_1         0x07    /* 配置寄存器 1 */
-
-#ifdef BSP_USING_BOARD_T_DISPLAY_SF32
-#define XL9555_GPS_EN_PIN           0
-#define XL9555_KEY_LED_EN_PIN       1
-#define XL9555_WIFI_EN_PIN          2
-#define XL9555_AW86224_RST_PIN      3 /* Example: P0_0 controls AW86224 enable */
-#define XL9555_GPS_RST_PIN          4
-#define XL9555_WIFI_RST_PIN         5
-#define XL9555_GPS_ESP32C6_SEL_PIN  6 // 0: GPS, 1: ESP32C6
-#define XL9555_KEY_RST_PIN          7 
-#endif
 
 /* 设备结构体，用于存储当前状态和I2C句柄 */
 struct xl9555_device
@@ -43,7 +31,11 @@ typedef void (*xl9555_irq_callback_t)(rt_uint16_t input_state,
                                       rt_uint16_t changed_mask,
                                       void *user_data);
 
-rt_err_t xl9555_init();
+rt_err_t xl9555_init(void);
+#ifdef T_DISPLAY_SF32_AUTO
+/* MCU IRQ pin and selected board power XL9555 index; -1 disables either. */
+rt_err_t xl9555_init_with_pins(int irq_pin, int power_pin);
+#endif
 rt_err_t xl9555_deinit(void);   // 新增
 void xl9555_pin_mode(rt_uint8_t pin, rt_uint8_t mode);
 void xl9555_digital_write(rt_uint8_t pin, rt_uint8_t val);
@@ -51,5 +43,7 @@ rt_uint8_t xl9555_digital_read(rt_uint8_t pin);
 rt_uint8_t xl9555_all_digital_wirte(rt_bool_t val);
 rt_err_t xl9555_irq_attach(xl9555_irq_callback_t callback, void *user_data);
 rt_err_t xl9555_irq_enable(rt_bool_t enabled);
+rt_uint8_t xl9555_input_device_en(rt_bool_t enabled);
+rt_uint8_t xl9555_io_rst(rt_uint8_t pin);
 
 #endif /* __XL9555_H__ */

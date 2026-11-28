@@ -1,4 +1,5 @@
 /* Optional RT-Thread Device adapter for AW86224. */
+#include "rtconfig.h"
 #include "aw86224_rt_device.h"
 
 #include "aw86224.h"

@@ -1,5 +1,8 @@
 #include "uart_mux.h"
+#include "rtconfig.h"
+#if defined(T_DISPLAY_SF32_AUTO) || UART_MUX_HAS_SELECT
 #include "xl9555.h"
+#endif
 #include <rtdevice.h>
 #include <string.h>
 
@@ -16,6 +19,14 @@ static struct serial_configure mux_config = RT_SERIAL_CONFIG_DEFAULT;
 static uart_mux_device_t current_device = UART_MUX_DEVICE_NONE;
 
 static rt_thread_t rx_thread = RT_NULL;
+#ifdef T_DISPLAY_SF32_AUTO
+static rt_bool_t pins_configured;
+static int mux_select_pin = -1;
+static int mux_esp32c6_level = 1;
+#else
+#define mux_select_pin XL9555_GPS_ESP32C6_SEL_PIN
+#endif
+
 #define RX_THREAD_STACK_SIZE 1024
 #define RX_THREAD_PRIORITY RT_THREAD_PRIORITY_MIDDLE
 #define RX_BUF_SIZE 256
@@ -35,6 +46,21 @@ static rt_err_t uart_mux_rx_indicate(rt_device_t dev, rt_size_t size)
 
 static void mux_hw_select(uart_mux_device_t dev)
 {
+#if defined(T_DISPLAY_SF32_AUTO)
+    if (mux_select_pin >= 0)
+    {
+        int level = dev == UART_MUX_DEVICE_ESP32C6
+                        ? mux_esp32c6_level : !mux_esp32c6_level;
+        xl9555_digital_write((rt_uint8_t)mux_select_pin,
+                              (rt_uint8_t)level);
+        xl9555_pin_mode((rt_uint8_t)mux_select_pin, XL9555_PIN_OUTPUT);
+        MUX_LOG("HW -> %s: XL9555 pin=%d level=%d read=%u\n",
+                dev == UART_MUX_DEVICE_GPS ? "GPS" : "ESP32C6",
+                mux_select_pin, level,
+                (unsigned int)xl9555_digital_read((rt_uint8_t)mux_select_pin));
+        rt_thread_mdelay(100);
+    }
+#elif UART_MUX_HAS_SELECT
     xl9555_pin_mode(XL9555_GPS_ESP32C6_SEL_PIN, XL9555_PIN_OUTPUT);
     if (dev == UART_MUX_DEVICE_GPS)
     {
@@ -47,6 +73,10 @@ static void mux_hw_select(uart_mux_device_t dev)
         MUX_LOG("HW -> ESP32C6\n");
     }
     rt_thread_mdelay(100);
+#else
+    /* The joypad connects ESP32-C6 directly to UART2. */
+    (void)dev;
+#endif
 }
 
 static void mux_close_uart(void)
@@ -149,10 +179,42 @@ static void uart_mux_rx_thread_entry(void *param)
     MUX_LOG("RX thread exit\n");
 }
 
+#ifdef T_DISPLAY_SF32_AUTO
+int uart_mux_init_with_pins(const char *uart_name, int select_pin)
+{
+    return uart_mux_init_with_polarity(uart_name, select_pin, 1);
+}
+
+int uart_mux_init_with_polarity(const char *uart_name, int select_pin,
+                                int esp32c6_level)
+{
+    if (select_pin < -1 || select_pin > 15 || uart_name == RT_NULL ||
+        esp32c6_level < 0 || esp32c6_level > 1)
+        return -RT_EINVAL;
+    if (rx_thread != RT_NULL)
+        return (mux_select_pin != select_pin ||
+                (select_pin >= 0 && mux_esp32c6_level != esp32c6_level) ||
+                rt_strncmp(mux_uart_name, uart_name, RT_NAME_MAX) != 0)
+                   ? -RT_EBUSY : RT_EOK;
+    if (select_pin >= 0 && xl9555_init() != RT_EOK)
+        return -RT_ERROR;
+    mux_select_pin = select_pin;
+    mux_esp32c6_level = esp32c6_level;
+    pins_configured = RT_TRUE;
+    return uart_mux_init(uart_name);
+}
+#endif
+
 int uart_mux_init(const char *uart_name)
 {
+#ifdef T_DISPLAY_SF32_AUTO
+    if (!pins_configured)
+        return -RT_EINVAL;
+#endif
     if (uart_name == RT_NULL)
         return -RT_EINVAL;
+    if (rx_thread != RT_NULL)
+        return RT_EOK;
 
     rt_strncpy(mux_uart_name, uart_name, RT_NAME_MAX - 1);
     mux_uart_name[RT_NAME_MAX - 1] = '\0';
@@ -181,6 +243,11 @@ int uart_mux_switch_to(uart_mux_device_t dev, uint32_t baudrate)
 {
     rt_err_t ret = RT_EOK;
 
+#ifdef T_DISPLAY_SF32_AUTO
+    if (rx_thread == RT_NULL ||
+        (dev == UART_MUX_DEVICE_GPS && mux_select_pin < 0))
+        return -RT_ENOSYS;
+#endif
     if (dev == UART_MUX_DEVICE_NONE)
         return -RT_EINVAL;
 
@@ -217,6 +284,11 @@ int uart_mux_switch_to(uart_mux_device_t dev, uint32_t baudrate)
 int uart_mux_register_rx_callback(uart_mux_device_t dev,
                                   uart_mux_rx_callback callback)
 {
+#ifdef T_DISPLAY_SF32_AUTO
+    if (rx_thread == RT_NULL ||
+        (dev == UART_MUX_DEVICE_GPS && mux_select_pin < 0))
+        return -RT_ENOSYS;
+#endif
     if (dev == UART_MUX_DEVICE_NONE)
         return -RT_EINVAL;
 

@@ -21,7 +21,9 @@ extern "C"
 #endif
 
 /* I2C slave address (7-bit) */
+#ifndef SGM41562B_I2C_ADDR
 #define SGM41562B_I2C_ADDR 0x03
+#endif
 
 /* Register Map */
 #define SGM41562B_REG_INPUT_SOURCE 0x00   /* Input source control */

@@ -8,6 +8,7 @@
  * 2024-xx-xx     YourName     first version
  */
 
+#include "rtconfig.h"
 #include "aw86224.h"
 #include "haptic_chip_waveform_library.h"
 #include "xl9555.h"
@@ -31,6 +32,15 @@ struct aw86224_device
     rt_uint32_t f0_calibrated;
 };
 static struct aw86224_device g_aw86224_dev = {0};
+#ifdef T_DISPLAY_SF32_AUTO
+static rt_bool_t pins_configured;
+static int aw86224_power_pin = -1;
+static int aw86224_reset_pin = -1;
+#else
+#define aw86224_power_pin XL9555_KEYBOARD_POWER_EN_PIN
+#define aw86224_reset_pin AW86224_RESET_PIN
+#endif
+
 static uint8_t _gain = 0x80; /* Default gain value */
 
 /* Forward declarations */
@@ -47,22 +57,23 @@ static rt_err_t aw86224_wait_standby(rt_uint32_t timeout_ms);
  */
 static void aw86224_power_enable(rt_bool_t enable)
 {
-#if AW86224_ENABLE_PIN >= 0
-    if (enable)
+    if (aw86224_power_pin < 0)
+        return;
+    if (!xl9555_digital_read(aw86224_power_pin))
     {
-        xl9555_pin_mode((rt_uint8_t)AW86224_ENABLE_PIN, XL9555_PIN_OUTPUT);
-        xl9555_digital_write((rt_uint8_t)AW86224_ENABLE_PIN, 1);
-        rt_thread_mdelay(100);
+        if (enable)
+        {
+            xl9555_pin_mode((rt_uint8_t)aw86224_power_pin, XL9555_PIN_OUTPUT);
+            xl9555_digital_write((rt_uint8_t)aw86224_power_pin, 1);
+            rt_thread_mdelay(100);
+        }
+        else
+        {
+            xl9555_pin_mode((rt_uint8_t)aw86224_power_pin, XL9555_PIN_OUTPUT);
+            xl9555_digital_write((rt_uint8_t)aw86224_power_pin, 0);
+            rt_thread_mdelay(200);
+        }
     }
-    else
-    {
-        xl9555_pin_mode((rt_uint8_t)AW86224_ENABLE_PIN, XL9555_PIN_OUTPUT);
-        xl9555_digital_write((rt_uint8_t)AW86224_ENABLE_PIN, 0);
-        rt_thread_mdelay(200);
-    }
-#else
-    (void)enable;
-#endif
 }
 
 /**
@@ -70,15 +81,16 @@ static void aw86224_power_enable(rt_bool_t enable)
  */
 static void aw86224_hw_reset(void)
 {
-#if AW86224_RESET_PIN >= 0
-    xl9555_pin_mode((rt_uint8_t)AW86224_RESET_PIN, XL9555_PIN_OUTPUT);
-    xl9555_digital_write((rt_uint8_t)AW86224_RESET_PIN, 0);
-    rt_thread_mdelay(100);
-    xl9555_digital_write((rt_uint8_t)AW86224_RESET_PIN, 1);
-    rt_thread_mdelay(200);
-#else
-    rt_thread_mdelay(2);
-#endif
+    if (aw86224_reset_pin >= 0)
+    {
+        xl9555_pin_mode((rt_uint8_t)aw86224_reset_pin, XL9555_PIN_OUTPUT);
+        xl9555_digital_write((rt_uint8_t)aw86224_reset_pin, 0);
+        rt_thread_mdelay(100);
+        xl9555_digital_write((rt_uint8_t)aw86224_reset_pin, 1);
+        rt_thread_mdelay(200);
+    }
+    else
+        rt_thread_mdelay(2);
 }
 
 static void aw86224_close_i2c_bus(void)
@@ -375,7 +387,8 @@ static rt_err_t aw86224_ram_init(const rt_uint8_t *wave_data, rt_uint16_t len)
 
     rt_thread_mdelay(1);
 
-    /* Same RAM layout as the AW862xx reference driver: 2KB FIFO + RAM at 0x0800. */
+    /* Same RAM layout as the AW862xx reference driver: 2KB FIFO + RAM at
+     * 0x0800. */
     ret = aw86224_read_reg(AW86224_REG_RTPCFG1, &reg_val);
     if (ret != RT_EOK)
         goto exit;
@@ -445,15 +458,38 @@ static rt_err_t aw86224_chip_init(void)
  * @brief Initialize AW86224 device
  * @return RT_EOK on success, negative error code on failure
  */
-rt_err_t aw86224_init()
+
+#ifdef T_DISPLAY_SF32_AUTO
+rt_err_t aw86224_init_with_pins(int reset_pin, int power_pin)
 {
+    if (reset_pin < -1 || reset_pin > 15 ||
+        power_pin < -1 || power_pin > 15)
+        return -RT_EINVAL;
+    if (g_aw86224_dev.init_flag)
+        return (aw86224_reset_pin != reset_pin || aw86224_power_pin != power_pin)
+                   ? -RT_EBUSY : RT_EOK;
+    aw86224_reset_pin = reset_pin;
+    aw86224_power_pin = power_pin;
+    pins_configured = RT_TRUE;
+    return aw86224_init();
+}
+#endif
+
+rt_err_t aw86224_init(void)
+{
+#ifdef T_DISPLAY_SF32_AUTO
+    if (!pins_configured)
+        return -RT_EINVAL;
+#endif
     rt_err_t ret;
+    if (xl9555_init() != RT_EOK)
+        return -RT_ERROR;
     /* Power on */
     aw86224_power_enable(RT_TRUE);
 
     if (g_aw86224_dev.init_flag)
     {
-        // LOG_W("AW86224 already initialized");
+        LOG_W("AW86224 already initialized");
         return RT_EOK;
     }
 
@@ -463,7 +499,6 @@ rt_err_t aw86224_init()
     if (g_aw86224_dev.i2c_bus == RT_NULL)
     {
         LOG_E("I2C bus %s not found", AW86224_I2C_BUS_NAME);
-        aw86224_power_enable(RT_FALSE);
         return -RT_ERROR;
     }
 
@@ -472,7 +507,6 @@ rt_err_t aw86224_init()
     {
         LOG_E("open %s device failed", AW86224_I2C_BUS_NAME);
         g_aw86224_dev.i2c_bus = RT_NULL;
-        aw86224_power_enable(RT_FALSE);
         return -RT_ERROR;
     }
     g_aw86224_dev.i2c_opened = 1;
@@ -518,7 +552,8 @@ rt_err_t aw86224_init()
         return ret;
     }
 
-    ret = aw86224_ram_init(aw862xx_haptic_ram_12k_0809_170, sizeof(aw862xx_haptic_ram_12k_0809_170));
+    ret = aw86224_ram_init(aw862xx_haptic_ram_12k_0809_170,
+                           sizeof(aw862xx_haptic_ram_12k_0809_170));
     if (ret != RT_EOK)
     {
         LOG_E("RAM waveform init failed");

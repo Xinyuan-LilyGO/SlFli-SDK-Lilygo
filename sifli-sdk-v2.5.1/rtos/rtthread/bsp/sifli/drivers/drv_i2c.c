@@ -1204,10 +1204,20 @@ static rt_size_t master_xfer(struct rt_i2c_bus_device *bus, struct rt_i2c_msg ms
 exit:
     if ((ret != num) || (HAL_OK != status))
     {
-        LOG_E("bus err:%d, xfer:%d/%d, i2c_stat:%x, i2c_errcode=%x", status, index, num, HAL_I2C_GetState(&bf0_i2c->handle), bf0_i2c->handle.ErrorCode);
+        /* The blocking HAL address phase also adds TIMEOUT when it exits
+         * early on AF. Keep timeouts without AF and other bus errors loud. */
+        uint32_t error = bf0_i2c->handle.ErrorCode;
+        rt_bool_t expected_nack = num == 1U &&
+            (msgs[0].flags & RT_I2C_DEV_PROBE) != 0U &&
+            (error & HAL_I2C_ERROR_AF) != 0U &&
+            (error & ~(HAL_I2C_ERROR_AF | HAL_I2C_ERROR_TIMEOUT)) == 0U;
+
+        if (!expected_nack)
+            LOG_E("bus err:%d, xfer:%d/%d, i2c_stat:%x, i2c_errcode=%x", status, index, num, HAL_I2C_GetState(&bf0_i2c->handle), bf0_i2c->handle.ErrorCode);
 
         HAL_I2C_Reset(&bf0_i2c->handle);
-        LOG_E("reset and send 9 clks");
+        if (!expected_nack)
+            LOG_E("reset and send 9 clks");
     }
     __HAL_I2C_DISABLE(&bf0_i2c->handle);
 #ifdef RT_USING_PM

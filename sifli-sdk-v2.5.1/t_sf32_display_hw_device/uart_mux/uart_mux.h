@@ -24,6 +24,13 @@ typedef void (*uart_mux_rx_callback)(uint8_t data);
  * @return RT_EOK 成功，其他失败
  */
 int uart_mux_init(const char *uart_name);
+#ifdef T_DISPLAY_SF32_AUTO
+/* XL9555 selector index (-1 = direct ESP32-C6 UART; default ESP level = 1). */
+int uart_mux_init_with_pins(const char *uart_name, int select_pin);
+/* Explicit selector polarity for board revisions; GPS uses the other level. */
+int uart_mux_init_with_polarity(const char *uart_name, int select_pin,
+                                int esp32c6_level);
+#endif
 
 /**
  * 切换到指定设备，并设置对应波特率
